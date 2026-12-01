@@ -123,14 +123,15 @@ fn eval(expr: Expr, env: Env) -> Result(Value, EvalError) {
         Ok(value) -> eval(body, extend(env, [#(name, value)]))
       }
     Case(subject, arms) ->
-      // YOUR CODE HERE (replace the code below)
-      Error(errors.NotImplemented(
-        "Case("
-        <> string.inspect(subject)
-        <> ", "
-        <> string.inspect(arms)
-        <> ")",
-      ))
+      case eval(subject, env) {
+        Error(e) -> Error(e)
+        Ok(value) ->
+          case find_arm(value, arms) {
+            Error(Nil) -> Error(errors.NoMatchingCase)
+            Ok(#(bindings, body)) -> eval(body, extend(env, bindings))
+          }
+      }
+
     Lambda(params, body) ->
       // YOUR CODE HERE (replace the code below)
       Error(errors.NotImplemented(
@@ -140,6 +141,7 @@ fn eval(expr: Expr, env: Env) -> Result(Value, EvalError) {
         <> string.inspect(body)
         <> ")",
       ))
+
     FieldAccess(record, field) ->
       case eval(record, env) {
         Error(e) -> Error(e)
@@ -269,7 +271,7 @@ fn match_pattern(
     PBool(b1), VBool(b2) if b1 == b2 -> Ok([])
     PInt(n1), VInt(n2) if n1 == n2 -> Ok([])
     PWildcard, _ -> Ok([])
-    // YOUR CODE HERE
+    PVar(name), v -> Ok([#(name, v)])
     PList(elems, rest), VList(vs) -> match_list(elems, rest, vs)
     _, _ -> Error(Nil)
   }
