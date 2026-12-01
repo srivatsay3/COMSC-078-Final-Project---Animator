@@ -286,12 +286,18 @@ fn match_list(
 ) -> Result(List(#(String, Value)), Nil) {
   case elems, rest, vs {
     [], None, [] -> Ok([])
-    // YOUR CODE HERE (replace the code below)
-    [], Some(x), _ -> {
-      let _ = x
-      Error(Nil)
-    }
-    // YOUR CODE HERE
+
+    [], Some(x), _ -> Ok([#(x, VList(vs))])
+
+    [p, ..ps], _, [v, ..vs] ->
+      case match_pattern(p, v) {
+        Ok(bindings1) ->
+          case match_list(ps, rest, vs) {
+            Ok(bindings2) -> Ok(list.append(bindings1, bindings2))
+            Error(Nil) -> Error(Nil)
+          }
+        Error(Nil) -> Error(Nil)
+      }
     _, _, _ -> Error(Nil)
   }
 }
