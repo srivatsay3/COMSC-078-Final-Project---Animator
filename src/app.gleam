@@ -4,8 +4,9 @@ import builtins
 import drawing
 import editor
 import errors
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import lustre
 import lustre/attribute as attr
 import lustre/effect.{type Effect}
@@ -13,6 +14,7 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 import parser
+import render
 import shape.{type Path}
 
 /// Your app's public address, once you've deployed it in Problem 13, such as
@@ -28,7 +30,8 @@ pub const video_url = ""
 /// Set to True if you would like your video included in the course gallery.
 pub const include_video_in_gallery = False
 
-const default_code = "fn draw(shape_slider: Int) -> List(Path) {\n  [Path(Line(Point(0, 0), Point(100, 100)), 0, 10, 2)]\n}\n"
+const default_code =
+  "fn draw(shape_slider: Int) -> List(Path) {\n  [Path(Line(Point(0, 0), Point(100, 100)), 0, 10, 2)]\n}\n"
 
 // ── Model ──────────────────────────────────────────────────────────────────────
 
@@ -38,7 +41,9 @@ pub type Model {
     source: String,
     // Whether the code editor is shown.
     code_open: Bool,
-    output: String,
+    // The message from the most recent run of the code, if it failed. The canvas
+    // keeps showing the last drawing that worked.
+    error: Option(String),
   )
 }
 
@@ -53,7 +58,7 @@ pub type Msg {
 
 pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
   #(
-    Model(source: "", code_open: True, output: ""),
+    Model(source: "", code_open: True, error: None),
     // Effects that happen automatically at the start go here.
     effect.batch([
       editor.mount(default_code, SetCode),
@@ -83,18 +88,32 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     // After each keystroke in the editor, evaluate user code and report errors.
     SetCode(text) ->
       case run_source(10, text) {
-        // Parsed and evaluated: show the result.
+        // Parsed and evaluated: animate the new drawing from the start.
         Ok(paths) -> #(
-          Model(..model, output: string.inspect(paths), source: text),
-          effect.none(),
+          Model(..model, error: None, source: text),
+          animate(paths),
         )
-        // Broken (parse or evaluation): show the error.
+        // Broken (parse or evaluation): keep the last drawing, show the error.
         Error(msg) -> #(
-          Model(..model, output: msg, source: text),
+          Model(..model, error: Some(msg), source: text),
           effect.none(),
         )
       }
   }
+}
+
+/// The colour every path is drawn in.
+const path_color = "#e8d8b0"
+
+/// Replace the canvas's drawing with these paths and restart the animation, so
+/// each edit to the code plays from the beginning.
+fn animate(paths: List(Path)) -> Effect(Msg) {
+  effect.from(fn(_dispatch) {
+    paths
+    |> list.map(render.render_path(_, path_color))
+    |> render.set_drawing
+    render.reset_clock()
+  })
 }
 
 // ── View ──────────────────────────────────────────────────────────────────
@@ -120,8 +139,20 @@ pub fn view(model: Model) -> Element(Msg) {
 fn view_anim(model: Model) -> Element(Msg) {
   html.div([attr.class("canvas-area")], [
     view_reveal_code(model),
-    html.pre([attr.class("output")], [html.text(model.output)]),
+    html.canvas([attr.id("animation-canvas"), attr.class("canvas")]),
+    view_error(model.error),
   ])
+}
+
+// A banner over the bottom of the animation pane while the code is broken.
+fn view_error(error: Option(String)) -> Element(Msg) {
+  case error {
+    None -> element.none()
+    Some(msg) ->
+      html.pre([attr.class("error"), attr.attribute("role", "alert")], [
+        html.text(msg),
+      ])
+  }
 }
 
 // The button that brings the code column back, overlaid on the top-left of the
