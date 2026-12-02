@@ -132,15 +132,7 @@ fn eval(expr: Expr, env: Env) -> Result(Value, EvalError) {
           }
       }
 
-    Lambda(params, body) ->
-      // YOUR CODE HERE (replace the code below)
-      Error(errors.NotImplemented(
-        "Lambda("
-        <> string.inspect(params)
-        <> ", "
-        <> string.inspect(body)
-        <> ")",
-      ))
+    Lambda(params, body) -> Ok(VFunc(UserFn("lambda", params, body, env)))
 
     FieldAccess(record, field) ->
       case eval(record, env) {
