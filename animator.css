@@ -229,3 +229,21 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .slider-label { width: 44px; color: #b8a888; }
 .slider input { width: 140px; accent-color: #8a8aca; }
 .slider-value { width: 40px; text-align: right; color: #e8d8b0; }
+
+/* The drawing menu, in the code panel's header between the title and the
+   collapse button. */
+.drawing-menu { flex: 1; min-width: 0; display: flex; }
+.drawing-select {
+  flex: 1;
+  min-width: 0;
+  max-width: 260px;
+  padding: 4px 8px;
+  background: #2a2a4a;
+  color: #e8d8b0;
+  border: 1px solid #4a4a8a;
+  border-radius: 4px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  cursor: pointer;
+}
+.drawing-select:hover { background: #3a3a5e; }

@@ -27,11 +27,13 @@ pub fn mount(text: String, on_change: fn(String) -> msg) -> Effect(msg) {
 
 /// The code panel that sits beside the drawing: the live editor and a reference
 /// of the built-in inputs and functions. The latest code that runs is rendered
-/// continuously, so there is no explicit apply step.
-pub fn view_panel(on_collapse: msg) -> Element(msg) {
+/// continuously, so there is no explicit apply step. menu is shown in the header,
+/// beside the title.
+pub fn view_panel(menu: Element(msg), on_collapse: msg) -> Element(msg) {
   html.div([attr.class("code-panel")], [
     html.div([attr.class("code-header")], [
       html.span([attr.class("code-title")], [html.text("draw code")]),
+      menu,
       html.button(
         [
           attr.class("icon-btn"),

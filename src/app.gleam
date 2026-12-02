@@ -1,6 +1,7 @@
 //// Animator -- an application for program-generated drawings.
 
 import builtins
+import data.{type Library}
 import drawing
 import editor
 import errors
@@ -14,6 +15,7 @@ import lustre/attribute as attr
 import lustre/effect.{type Effect}
 import lustre/element.{type Element}
 import lustre/element/html
+import lustre/element/keyed
 import lustre/event
 import parser
 import render
@@ -32,15 +34,15 @@ pub const video_url = ""
 /// Set to True if you would like your video included in the course gallery.
 pub const include_video_in_gallery = False
 
-const default_code =
-  "fn draw(shape_slider: Int) -> List(Path) {\n  [Path(Line(Point(0, 0), Point(100, 100)), 0, 10, 2)]\n}\n"
-
 // ── Model ──────────────────────────────────────────────────────────────────────
 
 pub type Model {
   Model(
-    // The code in the editor.
-    source: String,
+    // Every saved drawing, and which one is open in the editor.
+    library: Library,
+    // Bumped to rebuild the drawing menu, so that it shows the open drawing
+    // again after the user cancels naming a new one.
+    menu_version: Int,
     // Whether the code editor is shown.
     code_open: Bool,
     // The message from the most recent run of the code, if it failed. The canvas
@@ -56,6 +58,10 @@ pub type Model {
 pub type Msg {
   SetCode(String)
 
+  // Drawing menu
+  ChooseDrawing(String)
+  NameNewDrawing(String)
+
   // Slider controls (each carries the slider's new value as text)
   SetShape(String)
   SetSpeed(String)
@@ -67,14 +73,35 @@ pub type Msg {
 // ── Init ───────────────────────────────────────────────────────────────────────
 
 pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
+  // Reopen whatever was open last time (or the first example).
+  let model =
+    Model(
+      library: data.load(),
+      menu_version: 0,
+      code_open: True,
+      error: None,
+      shape: 10,
+      speed: 1.0,
+    )
+  open_current(model)
+}
+
+/// Show the open drawing's code in a fresh editor and play it from the start. If
+/// it's broken, show its error and draw nothing.
+fn open_current(model: Model) -> #(Model, Effect(Msg)) {
+  let #(model, draw_effect) = redraw(model, Open)
   #(
-    Model(source: "", code_open: True, error: None, shape: 10, speed: 1.0),
-    // Effects that happen automatically at the start go here.
+    model,
     effect.batch([
-      editor.mount(default_code, SetCode),
-      effect.from(fn(dispatch) { dispatch(SetCode(default_code)) }),
+      editor.mount(data.current_source(model.library), SetCode),
+      draw_effect,
     ]),
   )
+}
+
+/// Save the open drawing (and the menu) to localStorage.
+fn save(library: Library) -> Effect(Msg) {
+  effect.from(fn(_dispatch) { data.save_current(library) })
 }
 
 // Parse and evaluate a draw function at the given shape-slider value, returning
@@ -97,13 +124,46 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
 
     // After each keystroke in the editor, evaluate user code and report errors.
     // A code change plays the new drawing from the start.
-    SetCode(text) -> redraw(Model(..model, source: text), True)
+    SetCode(text) -> {
+      let library = data.set_source(model.library, text)
+      let #(model, draw_effect) = redraw(Model(..model, library: library), Edit)
+      #(model, effect.batch([save(library), draw_effect]))
+    }
+
+    // The last option in the menu asks for a new drawing's name.
+    ChooseDrawing(value) ->
+      case value == new_drawing_option {
+        True -> #(
+          model,
+          effect.from(fn(dispatch) {
+            dispatch(NameNewDrawing(data.prompt_drawing_name()))
+          }),
+        )
+        False -> {
+          let library = data.select(model.library, value)
+          let #(model, open_effect) =
+            open_current(Model(..model, library: library))
+          #(model, effect.batch([save(library), open_effect]))
+        }
+      }
+
+    // Cancelled: rebuild the menu so it shows the open drawing again.
+    NameNewDrawing("") -> #(
+      Model(..model, menu_version: model.menu_version + 1),
+      effect.none(),
+    )
+
+    NameNewDrawing(name) -> {
+      let library = data.add(model.library, name)
+      let #(model, open_effect) = open_current(Model(..model, library: library))
+      #(model, effect.batch([save(library), open_effect]))
+    }
 
     // Moving the shape slider re-runs draw but keeps the clock where it is, so
     // dragging it shows the drawing change at the current point in time.
     SetShape(value) ->
       case int.parse(value) {
-        Ok(shape) -> redraw(Model(..model, shape: shape), False)
+        Ok(shape) -> redraw(Model(..model, shape: shape), SliderMove)
         Error(Nil) -> #(model, effect.none())
       }
 
@@ -118,13 +178,29 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   }
 }
 
-/// Run the current code at the current shape_slider value. On success, show its
-/// drawing (restarting the clock if reset is True); on failure, keep the last
-/// drawing and show the error.
-fn redraw(model: Model, reset: Bool) -> #(Model, Effect(Msg)) {
-  case run_source(model.shape, model.source) {
-    Ok(paths) -> #(Model(..model, error: None), animate(paths, reset))
-    Error(msg) -> #(Model(..model, error: Some(msg)), effect.none())
+/// Why the drawing is being run again.
+type Redraw {
+  // The code was edited: play from the start, but keep the last drawing that
+  // worked while the code is broken.
+  Edit
+  // The shape slider moved: keep the clock (and, if broken, the last drawing).
+  SliderMove
+  // A drawing was opened: play from the start, and if it's broken, draw nothing.
+  Open
+}
+
+/// Run the open drawing's code at the current shape_slider value. On success,
+/// show its drawing; on failure, show the error.
+fn redraw(model: Model, reason: Redraw) -> #(Model, Effect(Msg)) {
+  case run_source(model.shape, data.current_source(model.library)) {
+    Ok(paths) -> #(
+      Model(..model, error: None),
+      animate(paths, reason != SliderMove),
+    )
+    Error(msg) -> #(Model(..model, error: Some(msg)), case reason {
+      Open -> animate([], True)
+      Edit | SliderMove -> effect.none()
+    })
   }
 }
 
@@ -167,7 +243,7 @@ pub fn view(model: Model) -> Element(Msg) {
   // mounted CodeMirror editor keeps its state across show/hide.
   html.div([attr.class(app_class)], [
     html.div([attr.class("code-col")], [
-      editor.view_panel(ToggleCode),
+      editor.view_panel(view_drawing_menu(model), ToggleCode),
     ]),
     view_anim(model),
   ])
@@ -179,6 +255,40 @@ fn view_anim(model: Model) -> Element(Msg) {
     view_controls(model),
     html.canvas([attr.id("animation-canvas"), attr.class("canvas")]),
     view_error(model.error),
+  ])
+}
+
+/// The value of the menu option that creates a new drawing. Every other option's
+/// value is a drawing's name, and names can't be empty.
+const new_drawing_option = ""
+
+// The menu of saved drawings, ending with an option to create a new one. It's
+// keyed by menu_version so that bumping that rebuilds it, which resets which
+// option it shows.
+fn view_drawing_menu(model: Model) -> Element(Msg) {
+  let options =
+    list.map(model.library.drawings, fn(drawing) {
+      let name = drawing.0
+      html.option(
+        [attr.value(name), attr.selected(name == model.library.current)],
+        name,
+      )
+    })
+  keyed.div([attr.class("drawing-menu")], [
+    #(
+      int.to_string(model.menu_version),
+      html.select(
+        [
+          attr.class("drawing-select"),
+          attr.attribute("data-test-id", "drawing-select"),
+          attr.attribute("title", "Choose a drawing"),
+          event.on_change(ChooseDrawing),
+        ],
+        list.append(options, [
+          html.option([attr.value(new_drawing_option)], "+ New drawing…"),
+        ]),
+      ),
+    ),
   ])
 }
 
