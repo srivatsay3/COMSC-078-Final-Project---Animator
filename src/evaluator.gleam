@@ -184,16 +184,7 @@ pub fn apply(f: Value, args: List(Value)) -> Result(Value, EvalError) {
           case callable {
             Builtin(_, _, run) -> run(args)
             UserFn(_, params, body, parent) ->
-              // YOUR CODE HERE (replace the code below)
-              Error(errors.NotImplemented(
-                "UserFn("
-                <> string.inspect(params)
-                <> ", "
-                <> string.inspect(body)
-                <> ", "
-                <> string.inspect(parent)
-                <> ")",
-              ))
+              eval(body, Local(dict.from_list(list.zip(params, args)), parent))
           }
       }
     }
