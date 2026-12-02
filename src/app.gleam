@@ -4,6 +4,8 @@ import builtins
 import drawing
 import editor
 import errors
+import gleam/float
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -44,11 +46,19 @@ pub type Model {
     // The message from the most recent run of the code, if it failed. The canvas
     // keeps showing the last drawing that worked.
     error: Option(String),
+    // The value passed to draw as shape_slider.
+    shape: Int,
+    // The animation's speed: 1.0 is normal, 0.0 paused, negative plays backward.
+    speed: Float,
   )
 }
 
 pub type Msg {
   SetCode(String)
+
+  // Slider controls (each carries the slider's new value as text)
+  SetShape(String)
+  SetSpeed(String)
 
   // Layout controls
   ToggleCode
@@ -58,7 +68,7 @@ pub type Msg {
 
 pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
   #(
-    Model(source: "", code_open: True, error: None),
+    Model(source: "", code_open: True, error: None, shape: 10, speed: 1.0),
     // Effects that happen automatically at the start go here.
     effect.batch([
       editor.mount(default_code, SetCode),
@@ -86,33 +96,60 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     ToggleCode -> #(Model(..model, code_open: !model.code_open), effect.none())
 
     // After each keystroke in the editor, evaluate user code and report errors.
-    SetCode(text) ->
-      case run_source(10, text) {
-        // Parsed and evaluated: animate the new drawing from the start.
-        Ok(paths) -> #(
-          Model(..model, error: None, source: text),
-          animate(paths),
-        )
-        // Broken (parse or evaluation): keep the last drawing, show the error.
-        Error(msg) -> #(
-          Model(..model, error: Some(msg), source: text),
-          effect.none(),
-        )
+    // A code change plays the new drawing from the start.
+    SetCode(text) -> redraw(Model(..model, source: text), True)
+
+    // Moving the shape slider re-runs draw but keeps the clock where it is, so
+    // dragging it shows the drawing change at the current point in time.
+    SetShape(value) ->
+      case int.parse(value) {
+        Ok(shape) -> redraw(Model(..model, shape: shape), False)
+        Error(Nil) -> #(model, effect.none())
       }
+
+    SetSpeed(value) ->
+      case parse_number(value) {
+        Ok(speed) -> #(
+          Model(..model, speed: speed),
+          effect.from(fn(_dispatch) { render.set_speed(speed) }),
+        )
+        Error(Nil) -> #(model, effect.none())
+      }
+  }
+}
+
+/// Run the current code at the current shape_slider value. On success, show its
+/// drawing (restarting the clock if reset is True); on failure, keep the last
+/// drawing and show the error.
+fn redraw(model: Model, reset: Bool) -> #(Model, Effect(Msg)) {
+  case run_source(model.shape, model.source) {
+    Ok(paths) -> #(Model(..model, error: None), animate(paths, reset))
+    Error(msg) -> #(Model(..model, error: Some(msg)), effect.none())
+  }
+}
+
+/// Parse a range input's value, which may be written as "2" or "2.5".
+fn parse_number(text: String) -> Result(Float, Nil) {
+  case float.parse(text) {
+    Ok(x) -> Ok(x)
+    Error(Nil) -> int.parse(text) |> result.map(int.to_float)
   }
 }
 
 /// The colour every path is drawn in.
 const path_color = "#e8d8b0"
 
-/// Replace the canvas's drawing with these paths and restart the animation, so
-/// each edit to the code plays from the beginning.
-fn animate(paths: List(Path)) -> Effect(Msg) {
+/// Replace the canvas's drawing with these paths, and if reset is True, restart
+/// the animation from the beginning.
+fn animate(paths: List(Path), reset: Bool) -> Effect(Msg) {
   effect.from(fn(_dispatch) {
     paths
     |> list.map(render.render_path(_, path_color))
     |> render.set_drawing
-    render.reset_clock()
+    case reset {
+      True -> render.reset_clock()
+      False -> Nil
+    }
   })
 }
 
@@ -139,8 +176,60 @@ pub fn view(model: Model) -> Element(Msg) {
 fn view_anim(model: Model) -> Element(Msg) {
   html.div([attr.class("canvas-area")], [
     view_reveal_code(model),
+    view_controls(model),
     html.canvas([attr.id("animation-canvas"), attr.class("canvas")]),
     view_error(model.error),
+  ])
+}
+
+// The sliders, overlaid on the bottom-right of the animation pane.
+fn view_controls(model: Model) -> Element(Msg) {
+  html.div([attr.class("controls")], [
+    view_slider(
+      label: "shape",
+      test_id: "shape-slider",
+      min: "0",
+      max: "100",
+      step: "1",
+      value: int.to_string(model.shape),
+      shown: int.to_string(model.shape),
+      on_input: SetShape,
+    ),
+    view_slider(
+      label: "speed",
+      test_id: "speed-slider",
+      min: "-3",
+      max: "3",
+      step: "0.1",
+      value: float.to_string(model.speed),
+      shown: float.to_string(float.to_precision(model.speed, 1)) <> "×",
+      on_input: SetSpeed,
+    ),
+  ])
+}
+
+fn view_slider(
+  label label: String,
+  test_id test_id: String,
+  min min: String,
+  max max: String,
+  step step: String,
+  value value: String,
+  shown shown: String,
+  on_input on_input: fn(String) -> Msg,
+) -> Element(Msg) {
+  html.label([attr.class("slider")], [
+    html.span([attr.class("slider-label")], [html.text(label)]),
+    html.input([
+      attr.type_("range"),
+      attr.min(min),
+      attr.max(max),
+      attr.step(step),
+      attr.value(value),
+      attr.attribute("data-test-id", test_id),
+      event.on_input(on_input),
+    ]),
+    html.span([attr.class("slider-value")], [html.text(shown)]),
   ])
 }
 
