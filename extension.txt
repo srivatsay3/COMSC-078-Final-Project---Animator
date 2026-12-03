@@ -1,1 +1,15 @@
-Describe your extension(s) here before implementing them.
+My extension would add colors and curved shapes to the animator. 
+Right now the only shape is a straight Line and the app picks the color for you, so every drawing ends up the same color. 
+I am adding three new shapes that go inside Path the same way that Line does: 
+
+ColorLine(start, end, hue) draws a straight line in a color that you can choose. 
+
+Circle(center, radius, hue) draws a full circle that animates around its ring
+
+Arc(center, radius, from_angle, to_angle, hue) draws part of a cirlce, with the angle in degrees. 
+
+The hue is a number that is from 0 to 360 on the color wheel (so 0 is red and 120 is green and 240 is blue). 
+Since it is just a number, you can calculuate it in your draw function (like n * 12) to make gradients for a bunch a shapes! 
+
+I also plan to add a rainbow mode where the color cycles through the whole color wheel as the shape is being drawn. Plain Line
+still works exactly the same and keeps its original color, so all of the existing examples and drawings would still work! 
