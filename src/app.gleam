@@ -220,7 +220,7 @@ const path_color = "#e8d8b0"
 fn animate(paths: List(Path), reset: Bool) -> Effect(Msg) {
   effect.from(fn(_dispatch) {
     paths
-    |> list.map(render.render_path(_, path_color))
+    |> list.flat_map(render.render_paths(_, path_color))
     |> render.set_drawing
     case reset {
       True -> render.reset_clock()
