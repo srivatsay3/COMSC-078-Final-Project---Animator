@@ -86,6 +86,19 @@ fn functions() -> List(RefEntry) {
       "Path(shape, start: Int, end: Int, thickness: Int)",
       "draws a shape between times `start` and `end`, in 1/10 s (end <= start draws it instantly)",
     ),
+        RefEntry(
+      "ColorLine(start: Point, end: Point, hue: Int)",
+      "a straight line in a color you pick (hue is 0 to 360, so 0 is red, 120 is green and 240 is blue)",
+    ),
+    RefEntry("Circle(center: Point, radius: Int, hue: Int)", "a full circle"),
+    RefEntry(
+      "Arc(center: Point, radius: Int, from_angle: Int, to_angle: Int, hue: Int)",
+      "part of a circle (the angles are in degrees, 0 is to the right and they go clockwise)",
+    ),
+    RefEntry(
+      "Rainbow(shape)",
+      "draws any shape with its color going around the whole color wheel",
+    ),
   ]
 }
 
